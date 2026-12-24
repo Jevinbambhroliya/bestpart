@@ -44,6 +44,9 @@ PAGE = r"""<!doctype html>
   #open { position: absolute; top: .8rem; right: 1rem; background: var(--card); color: var(--text); }
   aside { position: fixed; top: 0; right: 0; bottom: 0; width: 15rem; padding: 1rem; background: var(--card); box-shadow: -10px 0 40px #0008; z-index: 2; }
   aside label { display: block; margin: 1rem 0; }
+  li strong, li small { display: block; }
+  li strong { font-size: 1.15rem; line-height: 1.3; }
+  li small { font-size: .85rem; font-weight: 500; opacity: .6; }
 </style>
 </head>
 <body>
@@ -63,6 +66,7 @@ PAGE = r"""<!doctype html>
     <button id="next">Next</button>
   </div>
   <div id="save" hidden>
+    <input id="songname" placeholder="Song name">
     <input id="singer" placeholder="Singer name">
     <select id="album"></select><br>
     <button id="savePublic">Save to public library</button>
@@ -97,11 +101,24 @@ $("side").onchange = () => write("settings", { auto: $("auto").checked, order: $
 $("open").onclick = () => $("side").hidden = false;
 $("close").onclick = () => $("side").hidden = true;
 
+function songName(song) {
+  if (song.name) return song.name;
+  const clean = song.title.split(/[|｜]/)[0]
+    .replace(/[([{][^)\]}]*[)\]}]/g, "")
+    .replace(/^\s*(full\s+)?(lyrical|lyrics|video|audio)\s*(video|song)?\s*:/i, "")
+    .replace(/\b(official\s+(music\s+|lyric\s+)?(video|audio|song)|full\s+(video\s+)?song|(full\s+)?video\s+song|lyrical(\s+video)?)\b/gi, "");
+  const bits = clean.split(/\s[-–—:]\s/).map(b => b.trim()).filter(Boolean);
+  const singer = (song.singer || "").toLowerCase();
+  // "Singer - Song" titles: skip the part that is just the singer
+  const other = bits.find(b => !singer || !singer.includes(b.toLowerCase()));
+  return other || bits[0] || song.title;
+}
+
 function play() {
   const song = queue[qi], part = song.parts[pi];
   const video = { videoId: song.id, startSeconds: part.start, endSeconds: part.end };
   $("now").hidden = false;
-  $("msg").textContent = `${song.title} (${song.singer || "singer unknown"}), part ${pi + 1} of ${song.parts.length}`;
+  $("msg").textContent = `${songName(song)}, ${song.singer || "singer unknown"}: part ${pi + 1} of ${song.parts.length}`;
   $("parts").replaceChildren(...song.parts.map((p, i) =>
     button(`${time(p.start)} to ${time(p.end)}`, () => { pi = i; play(); })));
   if (player) {
@@ -163,16 +180,19 @@ async function api(path, options) {
 
 const shown = songs => songs.filter(s =>
   ($("filter").value === "All" || (s.album || "Other") === $("filter").value) &&
-  `${s.title} ${s.singer || ""}`.toLowerCase().includes($("search").value.toLowerCase()));
+  `${songName(s)} ${s.singer || ""}`.toLowerCase().includes($("search").value.toLowerCase()));
 
 function fill(list, songs, remove) {
   const visible = shown(songs);
   $(list).replaceChildren(...visible.map((song, i) => {
     const li = document.createElement("li");
-    li.append(
-      button(`${song.title} | ${song.singer || "Unknown"} | ${song.album || "Other"}`,
-             () => start(visible, i)),
-      button("Delete", () => remove(song)));
+    const row = button("", () => start(visible, i));
+    const name = document.createElement("strong");
+    const singer = document.createElement("small");
+    name.textContent = songName(song);
+    singer.textContent = song.singer || "Unknown singer";
+    row.append(name, singer);
+    li.append(row, button("Delete", () => remove(song)));
     return li;
   }));
   if (!visible.length) $(list).textContent = "No songs here yet.";
@@ -209,13 +229,14 @@ $("go").onclick = async () => {
     found = await api("/peak?url=" + encodeURIComponent($("url").value));
     if (!found.parts.length) throw new Error("No clear peak part found in this video.");
     $("singer").value = found.singer || "";
+    $("songname").value = songName(found);
     $("save").hidden = false;
     start([found], 0);
   } catch (e) { $("msg").textContent = e.message; }
   $("go").disabled = false;
 };
 
-const chosen = () => ({ ...found, singer: $("singer").value.trim(), album: $("album").value });
+const chosen = () => ({ ...found, name: $("songname").value.trim(), singer: $("singer").value.trim(), album: $("album").value });
 
 $("savePublic").onclick = async () => {
   const song = chosen();
@@ -312,6 +333,7 @@ def public_save(video_id):
         return jsonify(error="Find the peak parts first, then save."), 400
     sent = request.get_json(silent=True) or {}
     song = json.loads(cached)
+    song["name"] = str(sent.get("name", ""))[:100]
     song["singer"] = str(sent.get("singer", ""))[:80]
     song["album"] = sent.get("album") if sent.get("album") in ALBUMS else "Other"
     db("HSET", "public", video_id, json.dumps(song))
@@ -358,6 +380,7 @@ def peak():
 
     parts = top_parts(heatmap)
     song = {"id": video_id, "title": info.get("title", "Video"), "parts": parts,
+            "name": info.get("track") or "",
             "singer": ", ".join(info.get("artists") or [])
             or (info.get("channel") or "").replace(" - Topic", "")}
     if parts:
