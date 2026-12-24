@@ -78,27 +78,24 @@ def home():
     return PAGE
 
 
-def top_parts(heatmap, count=3):
-    peaks = []
-    for i, p in enumerate(heatmap):
-        if p["start_time"] < 10:  # everyone watches the opening
-            continue
-        before = heatmap[i - 1]["value"] if i > 0 else 0
-        after = heatmap[i + 1]["value"] if i + 1 < len(heatmap) else 0
-        if p["value"] >= before and p["value"] >= after:
-            peaks.append(p)
-    peaks.sort(key=lambda p: p["value"], reverse=True)
+def top_parts(heatmap):
+    points = [p for p in heatmap if p["start_time"] >= 10]  # skip the opening
+    if not points:
+        return []
+    average = sum(p["value"] for p in points) / len(points)
 
     parts = []
-    for p in peaks:
-        if p["value"] < peaks[0]["value"] * 0.4:  # too weak to count
-            break
-        start = max(0, int((p["start_time"] + p["end_time"]) / 2) - 10)
-        if all(abs(start - q["start"]) >= 30 for q in parts):
-            parts.append({"start": start, "end": start + 20})
-        if len(parts) == count:
-            break
-    return sorted(parts, key=lambda q: q["start"])
+    joined = False
+    for p in points:
+        if p["value"] > average:
+            if joined:  # neighbours above average make one longer part
+                parts[-1]["end"] = int(p["end_time"])
+            else:
+                parts.append({"start": int(p["start_time"]), "end": int(p["end_time"])})
+            joined = True
+        else:
+            joined = False
+    return parts
 
 
 @app.route("/peak")
