@@ -33,7 +33,10 @@ $("go").onclick = async () => {
   $("go").disabled = true;
   try {
     const res = await fetch("/peak?url=" + encodeURIComponent($("url").value));
-    const data = await res.json();
+    const text = await res.text();
+    let data;
+    try { data = JSON.parse(text); }
+    catch { throw new Error(`Server sent a web page, not data (status ${res.status}).`); }
     if (!res.ok) throw new Error(data.error);
     $("msg").textContent = `${data.title}: most replayed from ${time(data.start)} to ${time(data.end)}`;
     const frame = document.createElement("iframe");
@@ -50,6 +53,13 @@ $("go").onclick = async () => {
 </html>
 """
 ID_RE = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/)([\w-]{11})")
+
+
+@app.errorhandler(Exception)
+def show_error(exc):
+    app.logger.exception(exc)
+    code = getattr(exc, "code", 500)
+    return jsonify(error=f"Server error {code}: {type(exc).__name__}: {str(exc)[:300]}"), code
 
 
 @app.route("/")
@@ -84,8 +94,8 @@ def peak():
     best = max(points, key=lambda p: p["value"])
     middle = (best["start_time"] + best["end_time"]) / 2
     start = max(0, int(middle) - 10)
-    end = min(int(info["duration"]), int(middle) + 10)
-    return jsonify(id=video_id, title=info["title"], start=start, end=end)
+    end = int(middle) + 10
+    return jsonify(id=video_id, title=info.get("title", "Video"), start=start, end=end)
 
 
 if __name__ == "__main__":
