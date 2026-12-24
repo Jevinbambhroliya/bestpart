@@ -47,6 +47,9 @@ PAGE = r"""<!doctype html>
   li strong, li small { display: block; }
   li strong { font-size: 1.15rem; line-height: 1.3; }
   li small { font-size: .85rem; font-weight: 500; opacity: .6; }
+  li button:first-child { display: flex; align-items: center; gap: .8rem; padding: .2rem; min-width: 0; }
+  li img { width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: .5rem; flex: none; }
+  li span { min-width: 0; }
 </style>
 </head>
 <body>
@@ -191,7 +194,13 @@ function fill(list, songs, remove) {
     const singer = document.createElement("small");
     name.textContent = songName(song);
     singer.textContent = song.singer || "Unknown singer";
-    row.append(name, singer);
+    const cover = new Image();
+    cover.src = `https://i.ytimg.com/vi/${song.id}/mqdefault.jpg`;
+    cover.alt = "";
+    cover.loading = "lazy";
+    const words = document.createElement("span");
+    words.append(name, singer);
+    row.append(cover, words);
     li.append(row, button("Delete", () => remove(song)));
     return li;
   }));
