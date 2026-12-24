@@ -13,15 +13,36 @@ PAGE = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Best part of the song</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhai+2:wght@500;800&display=swap" rel="stylesheet">
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: "Trebuchet MS", sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-  input, select, button { font-size: 1rem; padding: .6rem; margin: .2rem .2rem .2rem 0; }
-  #url { width: 100%; box-sizing: border-box; }
-  button { border: 0; background: #5b2a86; color: #fff; cursor: pointer; }
-  li { margin: .4rem 0; }
-  #now iframe { width: 100%; aspect-ratio: 16/9; height: auto; border: 0; }
-  aside { position: fixed; top: 0; right: 0; bottom: 0; width: 15rem; padding: 1rem; background: Canvas; border-left: 2px solid #5b2a86; z-index: 2; }
+  :root { color-scheme: dark; --bg:#1d1038; --card:#2c1a52; --gold:#ffb627; --pink:#ff4f81; --text:#fff6ea; }
+  body { font-family: "Baloo Bhai 2", "Trebuchet MS", sans-serif; background: radial-gradient(circle at 50% 0, #4a2170, var(--bg) 34rem) fixed var(--bg); color: var(--text); max-width: 42rem; margin: 0 auto; padding: 4rem 1rem; }
+  header { text-align: center; }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: .5rem 0; }
+  h2 { color: var(--gold); margin-top: 2rem; }
+  .disc { width: 9rem; height: 9rem; margin: auto; border-radius: 50%; background: radial-gradient(circle, var(--bg) 0 5%, var(--gold) 6% 30%, transparent 31%), repeating-radial-gradient(circle, #0d0818 0 3px, #2b2238 4px 5px); box-shadow: 0 0 40px #ff4f8166; animation: spin 6s linear infinite; position: relative; }
+  .disc::after { content: "♪"; position: absolute; inset: 0; display: grid; place-items: center; transform: translateY(-1.4rem); color: var(--bg); font-size: 1.6rem; }
+  .bars { display: flex; justify-content: center; align-items: end; gap: 4px; height: 2rem; margin: 1rem 0; }
+  .bars i { width: 6px; height: 100%; background: linear-gradient(var(--gold), var(--pink)); border-radius: 3px; transform-origin: bottom; animation: beat .9s ease-in-out infinite alternate; }
+  .bars i:nth-child(2n) { animation-delay: -.5s; } .bars i:nth-child(3n) { animation-delay: -.2s; }
+  @keyframes spin { to { rotate: 1turn; } }
+  @keyframes beat { from { transform: scaleY(.2); } }
+  @media (prefers-reduced-motion: reduce) { .disc, .bars i { animation: none; } }
+  input, select, button { font: inherit; padding: .5rem 1rem; margin: .25rem .25rem .25rem 0; border-radius: 2rem; }
+  input, select { background: var(--card); color: var(--text); border: 2px solid #7049a8; }
+  #url { width: 100%; box-sizing: border-box; padding: .9rem 1.3rem; }
+  button { border: 0; background: var(--pink); color: #23051a; font-weight: 800; cursor: pointer; }
+  button:hover { filter: brightness(1.12); }
+  :focus-visible { outline: 3px solid var(--gold); }
+  #go { width: 100%; background: linear-gradient(90deg, var(--gold), var(--pink)); font-size: 1.15rem; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; align-items: center; gap: .3rem; background: var(--card); border-radius: 1rem; padding: .4rem; margin: .5rem 0; }
+  li button:first-child { flex: 1; text-align: left; background: none; color: var(--text); }
+  li button:last-child { background: none; color: var(--pink); }
+  #now { background: var(--card); border-radius: 1.2rem; padding: .8rem; }
+  #now iframe { width: 100%; aspect-ratio: 16/9; height: auto; border: 0; border-radius: .8rem; }
+  #open { position: absolute; top: .8rem; right: 1rem; background: var(--card); color: var(--text); }
+  aside { position: fixed; top: 0; right: 0; bottom: 0; width: 15rem; padding: 1rem; background: var(--card); box-shadow: -10px 0 40px #0008; z-index: 2; }
   aside label { display: block; margin: 1rem 0; }
 </style>
 </head>
@@ -32,7 +53,7 @@ PAGE = r"""<!doctype html>
     <label><input type="checkbox" id="auto"> Auto play next</label>
     <label>Order <select id="order"><option value="line">In line</option><option value="shuffle">Shuffle</option></select></label>
   </aside>
-  <h1>Best parts of songs</h1>
+  <header><div class="disc"></div><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>Best Part of the Song</h1><p>Paste a song link and hear only the parts people love.</p></header>
   <input id="url" placeholder="Paste a YouTube link">
   <button id="go">Find best part</button>
   <p id="msg" role="status"></p>
