@@ -168,9 +168,17 @@ def top_parts(heatmap):
     return parts
 
 
+def setting(*endings):
+    # Also matches prefixed names such as STORAGE_KV_REST_API_URL
+    for ending in endings:
+        for name, value in os.environ.items():
+            if name.endswith(ending):
+                return value
+
+
 def db(*command):
-    url = os.environ.get("KV_REST_API_URL") or os.environ.get("UPSTASH_REDIS_REST_URL")
-    token = os.environ.get("KV_REST_API_TOKEN") or os.environ.get("UPSTASH_REDIS_REST_TOKEN")
+    url = setting("KV_REST_API_URL", "REDIS_REST_URL")
+    token = setting("KV_REST_API_TOKEN", "REDIS_REST_TOKEN")
     if not url or not token:
         raise RuntimeError("The public library database is not connected yet.")
     req = Request(url, data=json.dumps(command).encode(),
