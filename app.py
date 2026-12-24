@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import re
@@ -14,34 +15,120 @@ PAGE = r"""<!doctype html>
 <title>Best part of the song</title>
 <style>
   :root { color-scheme: light dark; }
-  body { font-family: "Trebuchet MS", sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
-  input { width: 100%; box-sizing: border-box; padding: .8rem; font-size: 1rem; }
-  button { margin-top: .7rem; padding: .7rem 1.2rem; font-size: 1rem; border: 0; background: #5b2a86; color: #fff; cursor: pointer; }
-  iframe { width: 100%; aspect-ratio: 16/9; border: 0; margin-top: 1rem; }
+  body { font-family: "Trebuchet MS", sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  input, select, button { font-size: 1rem; padding: .6rem; margin: .2rem .2rem .2rem 0; }
+  #url { width: 100%; box-sizing: border-box; }
+  button { border: 0; background: #5b2a86; color: #fff; cursor: pointer; }
+  li { margin: .4rem 0; }
+  #now iframe { width: 100%; aspect-ratio: 16/9; height: auto; border: 0; }
+  aside { position: fixed; top: 0; right: 0; bottom: 0; width: 15rem; padding: 1rem; background: Canvas; border-left: 2px solid #5b2a86; z-index: 2; }
+  aside label { display: block; margin: 1rem 0; }
 </style>
 </head>
 <body>
-  <h1>Find the most replayed part of a song</h1>
+  <button id="open">Settings</button>
+  <aside id="side" hidden>
+    <button id="close">Close</button>
+    <label><input type="checkbox" id="auto"> Auto play next</label>
+    <label>Order <select id="order"><option value="line">In line</option><option value="shuffle">Shuffle</option></select></label>
+  </aside>
+  <h1>Best parts of songs</h1>
   <input id="url" placeholder="Paste a YouTube link">
   <button id="go">Find best part</button>
   <p id="msg" role="status"></p>
+  <div id="now" hidden>
+    <div id="yt"></div>
+    <div id="parts"></div>
+    <button id="next">Next</button>
+  </div>
   <div id="save" hidden>
+    <input id="singer" placeholder="Singer name">
+    <select id="album"></select><br>
     <button id="savePublic">Save to public library</button>
     <button id="savePrivate">Save to my private library</button>
   </div>
-  <div id="player"></div>
+  <p><label>Album <select id="filter"><option>All</option></select></label>
+  <input id="search" placeholder="Search song or singer"></p>
   <h2>Public library</h2>
+  <button id="allPublic">Play these songs</button>
   <ul id="publicList"></ul>
   <h2>My private library</h2>
+  <button id="allPrivate">Play these songs</button>
   <ul id="privateList"></ul>
+<script src="https://www.youtube.com/iframe_api"></script>
 <script>
 const $ = id => document.getElementById(id);
 const time = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-let current = null;
-const mine = () => {
-  try { return JSON.parse(localStorage.getItem("songs")) || []; } catch { return []; }
+const read = (key, other) => {
+  try { return JSON.parse(localStorage.getItem(key)) || other; } catch { return other; }
 };
-const store = songs => localStorage.setItem("songs", JSON.stringify(songs));
+const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+for (const name of ["Gujarati", "English", "South", "Bollywood", "Other"]) {
+  $("album").add(new Option(name));
+  $("filter").add(new Option(name));
+}
+let found = null, queue = [], qi = 0, pi = 0, player = null, last = 0, publicSongs = [];
+
+const settings = read("settings", { auto: true, order: "line" });
+$("auto").checked = settings.auto;
+$("order").value = settings.order;
+$("side").onchange = () => write("settings", { auto: $("auto").checked, order: $("order").value });
+$("open").onclick = () => $("side").hidden = false;
+$("close").onclick = () => $("side").hidden = true;
+
+function play() {
+  const song = queue[qi], part = song.parts[pi];
+  const video = { videoId: song.id, startSeconds: part.start, endSeconds: part.end };
+  $("now").hidden = false;
+  $("msg").textContent = `${song.title} (${song.singer || "singer unknown"}), part ${pi + 1} of ${song.parts.length}`;
+  $("parts").replaceChildren(...song.parts.map((p, i) =>
+    button(`${time(p.start)} to ${time(p.end)}`, () => { pi = i; play(); })));
+  if (player) {
+    if (player.loadVideoById) player.loadVideoById(video);
+    return;
+  }
+  if (!window.YT || !YT.Player) {
+    $("msg").textContent = "The YouTube player is still loading. Press again.";
+    return;
+  }
+  player = new YT.Player("yt", { events: {
+    onReady: () => play(),
+    onStateChange: e => {
+      // YouTube can report the end twice, so ignore a repeat
+      if (e.data === 0 && $("auto").checked && Date.now() - last > 1500) {
+        last = Date.now();
+        next();
+      }
+    }
+  } });
+}
+
+function next() {
+  if (!queue.length) return;
+  if (pi + 1 < queue[qi].parts.length) pi++;
+  else {
+    pi = 0;
+    if ($("order").value === "shuffle" && queue.length > 1) {
+      let other;
+      do { other = Math.floor(Math.random() * queue.length); } while (other === qi);
+      qi = other;
+    } else qi = (qi + 1) % queue.length;
+  }
+  play();
+}
+$("next").onclick = next;
+
+function start(songs, index) {
+  queue = songs; qi = index; pi = 0;
+  if (queue.length) play();
+}
+
+function button(label, action) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.onclick = action;
+  return b;
+}
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -53,81 +140,82 @@ async function api(path, options) {
   return data;
 }
 
-function button(label, action) {
-  const b = document.createElement("button");
-  b.textContent = label;
-  b.style.marginRight = ".5rem";
-  b.onclick = action;
-  return b;
-}
-
-function show(song) {
-  current = song;
-  $("player").replaceChildren();
-  $("save").hidden = !song.parts.length;
-  if (!song.parts.length) {
-    $("msg").textContent = "No clear peak part found in this video.";
-    return;
-  }
-  $("msg").textContent = `${song.title}: ${song.parts.length} peak part(s)`;
-  const frame = document.createElement("iframe");
-  frame.allow = "autoplay; encrypted-media";
-  const play = p => {
-    frame.src = `https://www.youtube.com/embed/${song.id}?start=${p.start}&end=${p.end}&autoplay=1`;
-  };
-  song.parts.forEach((p, i) =>
-    $("player").append(button(`Part ${i + 1}: ${time(p.start)} to ${time(p.end)}`, () => play(p))));
-  $("player").append(frame);
-  play(song.parts[0]);
-}
+const shown = songs => songs.filter(s =>
+  ($("filter").value === "All" || (s.album || "Other") === $("filter").value) &&
+  `${s.title} ${s.singer || ""}`.toLowerCase().includes($("search").value.toLowerCase()));
 
 function fill(list, songs, remove) {
-  $(list).replaceChildren(...songs.map(song => {
+  const visible = shown(songs);
+  $(list).replaceChildren(...visible.map((song, i) => {
     const li = document.createElement("li");
-    li.append(button(song.title, () => show(song)));
-    if (remove) li.append(button("Remove", () => remove(song.id)));
+    li.append(
+      button(`${song.title} | ${song.singer || "Unknown"} | ${song.album || "Other"}`,
+             () => start(visible, i)),
+      button("Delete", () => remove(song)));
     return li;
   }));
-  if (!songs.length) $(list).textContent = "No songs saved yet.";
+  if (!visible.length) $(list).textContent = "No songs here yet.";
 }
 
-const loadPrivate = () => fill("privateList", mine(), id => {
-  store(mine().filter(s => s.id !== id));
-  loadPrivate();
-});
+function render() {
+  fill("publicList", publicSongs, async song => {
+    const password = prompt("Admin password to delete this public song:");
+    if (!password) return;
+    try {
+      await api("/public/" + song.id, { method: "DELETE", headers: { "X-Password": password } });
+      loadPublic();
+    } catch (e) { $("msg").textContent = e.message; }
+  });
+  fill("privateList", read("songs", []), song => {
+    write("songs", read("songs", []).filter(s => s.id !== song.id));
+    render();
+  });
+}
+$("filter").onchange = $("search").oninput = render;
+$("allPublic").onclick = () => start(shown(publicSongs), 0);
+$("allPrivate").onclick = () => start(shown(read("songs", [])), 0);
 
 async function loadPublic() {
-  try { fill("publicList", (await api("/public")).songs); }
+  try { publicSongs = (await api("/public")).songs; render(); }
   catch (e) { $("publicList").textContent = e.message; }
 }
 
 $("go").onclick = async () => {
   $("msg").textContent = "Checking the video…";
-  $("player").replaceChildren();
   $("save").hidden = true;
   $("go").disabled = true;
-  try { show(await api("/peak?url=" + encodeURIComponent($("url").value))); }
-  catch (e) { $("msg").textContent = e.message; }
+  try {
+    found = await api("/peak?url=" + encodeURIComponent($("url").value));
+    if (!found.parts.length) throw new Error("No clear peak part found in this video.");
+    $("singer").value = found.singer || "";
+    $("save").hidden = false;
+    start([found], 0);
+  } catch (e) { $("msg").textContent = e.message; }
   $("go").disabled = false;
 };
 
+const chosen = () => ({ ...found, singer: $("singer").value.trim(), album: $("album").value });
+
 $("savePublic").onclick = async () => {
+  const song = chosen();
   try {
-    await api("/public/" + current.id, { method: "POST" });
+    await api("/public/" + song.id, { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(song) });
     $("msg").textContent = "Saved to the public library.";
     loadPublic();
   } catch (e) { $("msg").textContent = e.message; }
 };
 
 $("savePrivate").onclick = () => {
+  const song = chosen();
   try {
-    store([...mine().filter(s => s.id !== current.id), current]);
+    write("songs", [...read("songs", []).filter(s => s.id !== song.id), song]);
     $("msg").textContent = "Saved to your private library.";
-    loadPrivate();
+    render();
   } catch { $("msg").textContent = "This browser would not save the song."; }
 };
 
-loadPrivate();
+render();
 loadPublic();
 </script>
 </body>
@@ -193,13 +281,29 @@ def public_list():
     return jsonify(songs=[json.loads(v) for v in values])
 
 
+ALBUMS = ["Gujarati", "English", "South", "Bollywood", "Other"]
+
+
 @app.route("/public/<video_id>", methods=["POST"])
 def public_save(video_id):
-    # Only songs this server has analysed can be saved, so visitors can't post fake data
-    song = db("HGET", "cache", video_id)
-    if not song:
+    cached = db("HGET", "cache", video_id)
+    if not cached:
         return jsonify(error="Find the peak parts first, then save."), 400
-    db("HSET", "public", video_id, song)
+    sent = request.get_json(silent=True) or {}
+    song = json.loads(cached)
+    song["singer"] = str(sent.get("singer", ""))[:80]
+    song["album"] = sent.get("album") if sent.get("album") in ALBUMS else "Other"
+    db("HSET", "public", video_id, json.dumps(song))
+    return jsonify(ok=True)
+
+
+@app.route("/public/<video_id>", methods=["DELETE"])
+def public_delete(video_id):
+    password = os.environ.get("ADMIN_PASSWORD", "")
+    given = request.headers.get("X-Password", "")
+    if not password or not hmac.compare_digest(password.encode(), given.encode()):
+        return jsonify(error="Wrong password, or ADMIN_PASSWORD is not set in Vercel."), 403
+    db("HDEL", "public", video_id)
     return jsonify(ok=True)
 
 
@@ -232,7 +336,9 @@ def peak():
         return jsonify(error="YouTube has no 'Most replayed' graph for this video."), 404
 
     parts = top_parts(heatmap)
-    song = {"id": video_id, "title": info.get("title", "Video"), "parts": parts}
+    song = {"id": video_id, "title": info.get("title", "Video"), "parts": parts,
+            "singer": ", ".join(info.get("artists") or [])
+            or (info.get("channel") or "").replace(" - Topic", "")}
     if parts:
         try:
             db("HSET", "cache", video_id, json.dumps(song))
