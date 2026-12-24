@@ -38,11 +38,22 @@ $("go").onclick = async () => {
     try { data = JSON.parse(text); }
     catch { throw new Error(`Server sent a web page, not data (status ${res.status}).`); }
     if (!res.ok) throw new Error(data.error);
-    $("msg").textContent = `${data.title}: most replayed from ${time(data.start)} to ${time(data.end)}`;
+    if (!data.parts.length) throw new Error("No clear peak part found in this video.");
+    $("msg").textContent = `${data.title}: ${data.parts.length} peak part(s)`;
     const frame = document.createElement("iframe");
     frame.allow = "autoplay; encrypted-media";
-    frame.src = `https://www.youtube.com/embed/${data.id}?start=${data.start}&end=${data.end}&autoplay=1`;
+    const play = part => {
+      frame.src = `https://www.youtube.com/embed/${data.id}?start=${part.start}&end=${part.end}&autoplay=1`;
+    };
+    data.parts.forEach((part, i) => {
+      const button = document.createElement("button");
+      button.textContent = `Part ${i + 1}: ${time(part.start)} to ${time(part.end)}`;
+      button.style.marginRight = ".5rem";
+      button.onclick = () => play(part);
+      $("player").append(button);
+    });
     $("player").append(frame);
+    play(data.parts[0]);
   } catch (e) {
     $("msg").textContent = e.message;
   }
@@ -67,6 +78,29 @@ def home():
     return PAGE
 
 
+def top_parts(heatmap, count=3):
+    peaks = []
+    for i, p in enumerate(heatmap):
+        if p["start_time"] < 10:  # everyone watches the opening
+            continue
+        before = heatmap[i - 1]["value"] if i > 0 else 0
+        after = heatmap[i + 1]["value"] if i + 1 < len(heatmap) else 0
+        if p["value"] >= before and p["value"] >= after:
+            peaks.append(p)
+    peaks.sort(key=lambda p: p["value"], reverse=True)
+
+    parts = []
+    for p in peaks:
+        if p["value"] < peaks[0]["value"] * 0.4:  # too weak to count
+            break
+        start = max(0, int((p["start_time"] + p["end_time"]) / 2) - 10)
+        if all(abs(start - q["start"]) >= 30 for q in parts):
+            parts.append({"start": start, "end": start + 20})
+        if len(parts) == count:
+            break
+    return sorted(parts, key=lambda q: q["start"])
+
+
 @app.route("/peak")
 def peak():
     match = ID_RE.search(request.args.get("url", ""))
@@ -89,13 +123,8 @@ def peak():
     if not heatmap:
         return jsonify(error="YouTube has no 'Most replayed' graph for this video."), 404
 
-    # The opening seconds are usually high just because everyone starts there
-    points = [p for p in heatmap if p["start_time"] >= 10] or heatmap
-    best = max(points, key=lambda p: p["value"])
-    middle = (best["start_time"] + best["end_time"]) / 2
-    start = max(0, int(middle) - 10)
-    end = int(middle) + 10
-    return jsonify(id=video_id, title=info.get("title", "Video"), start=start, end=end)
+    parts = top_parts(heatmap)
+    return jsonify(id=video_id, title=info.get("title", "Video"), parts=parts)
 
 
 if __name__ == "__main__":
