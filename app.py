@@ -55,7 +55,17 @@ PAGE = r"""<!doctype html>
   #shield { position: fixed; inset: 0; z-index: 10; touch-action: none; user-select: none; }
   #shield[hidden] { display: none; }
   #unlock { position: absolute; bottom: 2rem; left: 50%; translate: -50%; background: var(--gold); touch-action: none; }
+  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+  header { border: 1px solid var(--gold); outline: 1px solid #ffb62766; outline-offset: 6px; border-radius: 12rem 12rem 1.5rem 1.5rem; padding: 2rem 1rem 1rem; background: #1d103899; }
+  h1 { font-family: "Cinzel Decorative", serif; background: linear-gradient(90deg, var(--gold), #fff3c4, var(--pink), var(--gold)); background-size: 300%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 8s linear infinite; }
+  @keyframes shine { to { background-position: 300%; } }
+  .playing .disc { animation-duration: 2s; box-shadow: 0 0 70px var(--pink); }
+  .playing .bars i { animation-duration: .4s; }
+  li, #now { background: #2c1a52cc; border: 1px solid #ffb62733; transition: transform .2s, border-color .2s; }
+  li:hover { transform: translateY(-3px); border-color: var(--gold); }
+  @media (prefers-reduced-motion: reduce) { h1 { animation: none; } li { transition: none; } }
 </style>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&display=swap" rel="stylesheet">
 </head>
 <body>
   <button id="open">Settings</button>
@@ -66,6 +76,7 @@ PAGE = r"""<!doctype html>
   </aside>
   <button id="lock">🔒 Touch lock</button>
   <div id="shield" hidden><button id="unlock">Hold to unlock</button></div>
+  <canvas id="sky" aria-hidden="true"></canvas>
   <header><div class="disc"></div><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>Best Part of the Song</h1><p>Paste a song link and hear only the parts people love.</p></header>
   <input id="url" placeholder="Paste a YouTube link">
   <button id="go">Find best part</button>
@@ -143,6 +154,7 @@ function play() {
   player = new YT.Player("yt", { events: {
     onReady: () => play(),
     onStateChange: e => {
+      document.body.classList.toggle("playing", e.data === 1);
       // YouTube can report the end twice, so ignore a repeat
       if (e.data === 0 && $("auto").checked && Date.now() - last > 1500) {
         last = Date.now();
@@ -292,6 +304,39 @@ $("unlock").oncontextmenu = e => e.preventDefault();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("shield").hidden) stayAwake();
 });
+
+const sky = $("sky"), pen = sky.getContext("2d");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const notes = Array.from({ length: 22 }, (_, i) => ({ x: Math.random(), y: Math.random(), size: 14 + Math.random() * 18, mark: "♪♫♬♩"[i % 4] }));
+let flow = 0, energy = 1;
+function draw() {
+  const w = sky.width = innerWidth, h = sky.height = innerHeight;
+  const playing = document.body.classList.contains("playing");
+  energy += ((playing ? 2.6 : 1) - energy) * .03;
+  flow += .008 * energy;
+  ["#ffb627", "#ff4f81", "#8a5cff", "#3fd0c9"].forEach((color, n) => {
+    for (let line = 0; line < 5; line++) {
+      pen.beginPath();
+      for (let x = 0; x <= w + 12; x += 12) {
+        const y = h * (.3 + n * .17) + line * 7 + Math.sin(x * .006 + flow * (n + 1) * .7 + line * .25) * 30 * energy;
+        x ? pen.lineTo(x, y) : pen.moveTo(x, y);
+      }
+      pen.strokeStyle = color;
+      pen.globalAlpha = .18;
+      pen.stroke();
+    }
+  });
+  pen.fillStyle = "#ffd978";
+  pen.globalAlpha = .4;
+  for (const note of notes) {
+    note.y -= .0006 * energy;
+    if (note.y < -.05) note.y = 1.05;
+    pen.font = `${note.size}px serif`;
+    pen.fillText(note.mark, note.x * w + Math.sin(flow * 2 + note.size) * 18, note.y * h);
+  }
+  if (!still) requestAnimationFrame(draw);
+}
+draw();
 
 render();
 loadPublic();
