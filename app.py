@@ -309,6 +309,32 @@ const sky = $("sky"), pen = sky.getContext("2d");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const notes = Array.from({ length: 22 }, (_, i) => ({ x: Math.random(), y: Math.random(), size: 14 + Math.random() * 18, mark: "♪♫♬♩"[i % 4] }));
 let flow = 0, energy = 1;
+const dots = Array.from({ length: 140 }, () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight }));
+let beats = 0;
+function bassRing(playing) {
+  beats += playing ? .028 : .012; // a steady pretend beat
+  const bass = Math.pow(1 - (beats % 1), 4);
+  const disc = document.querySelector(".disc").getBoundingClientRect();
+  const cx = disc.left + disc.width / 2, cy = disc.top + disc.height / 2;
+  const apart = !still && beats % 16 > 13; // scatter, then come together again
+  dots.forEach((d, i) => {
+    const angle = i / dots.length * Math.PI * 2 + beats * .15;
+    const radius = disc.width * .68 + bass * (playing ? 26 : 10) * (1 + Math.sin(i * 1.7));
+    let tx = cx + Math.cos(angle) * radius, ty = cy + Math.sin(angle) * radius;
+    if (apart) {
+      tx += Math.sin(i * 12.9) * innerWidth * .45;
+      ty += Math.cos(i * 7.3) * innerHeight * .35;
+    }
+    d.x = still ? tx : d.x + (tx - d.x) * .06;
+    d.y = still ? ty : d.y + (ty - d.y) * .06;
+    pen.globalAlpha = .9;
+    pen.fillStyle = i % 2 ? "#ffb627" : "#ff4f81";
+    pen.beginPath();
+    pen.arc(d.x, d.y, 1.8 + bass * 2.5, 0, 7);
+    pen.fill();
+  });
+}
+
 function draw() {
   const w = sky.width = innerWidth, h = sky.height = innerHeight;
   const playing = document.body.classList.contains("playing");
@@ -334,6 +360,7 @@ function draw() {
     pen.font = `${note.size}px serif`;
     pen.fillText(note.mark, note.x * w + Math.sin(flow * 2 + note.size) * 18, note.y * h);
   }
+  bassRing(playing);
   if (!still) requestAnimationFrame(draw);
 }
 draw();
