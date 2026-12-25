@@ -50,6 +50,11 @@ PAGE = r"""<!doctype html>
   li button:first-child { display: flex; align-items: center; gap: .8rem; padding: .2rem; min-width: 0; }
   li img { width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: .5rem; flex: none; }
   li span { min-width: 0; }
+  body { padding-bottom: 6rem; }
+  #lock { position: fixed; bottom: 1rem; right: 1rem; z-index: 1; box-shadow: 0 4px 16px #0008; }
+  #shield { position: fixed; inset: 0; z-index: 10; touch-action: none; user-select: none; }
+  #shield[hidden] { display: none; }
+  #unlock { position: absolute; bottom: 2rem; left: 50%; translate: -50%; background: var(--gold); touch-action: none; }
 </style>
 </head>
 <body>
@@ -59,6 +64,8 @@ PAGE = r"""<!doctype html>
     <label><input type="checkbox" id="auto"> Auto play next</label>
     <label>Order <select id="order"><option value="line">In line</option><option value="shuffle">Shuffle</option></select></label>
   </aside>
+  <button id="lock">🔒 Touch lock</button>
+  <div id="shield" hidden><button id="unlock">Hold to unlock</button></div>
   <header><div class="disc"></div><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>Best Part of the Song</h1><p>Paste a song link and hear only the parts people love.</p></header>
   <input id="url" placeholder="Paste a YouTube link">
   <button id="go">Find best part</button>
@@ -83,6 +90,7 @@ PAGE = r"""<!doctype html>
   <h2>My private library</h2>
   <button id="allPrivate">Play these songs</button>
   <ul id="privateList"></ul>
+  <footer style="text-align:center;font-size:.8rem;opacity:.6;margin-top:2rem">Made by Jevin Bambhroliya</footer>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -265,6 +273,25 @@ $("savePrivate").onclick = () => {
     render();
   } catch { $("msg").textContent = "This browser would not save the song."; }
 };
+
+let wake = null, hold = null;
+async function stayAwake() {
+  try { wake = await navigator.wakeLock.request("screen"); }
+  catch { $("unlock").textContent = "Hold to unlock (screen may still sleep)"; }
+}
+$("lock").onclick = () => { $("shield").hidden = false; stayAwake(); };
+$("unlock").onpointerdown = () => {
+  hold = setTimeout(() => {
+    $("shield").hidden = true;
+    if (wake) wake.release();
+    wake = null;
+  }, 1500);
+};
+$("unlock").onpointerup = $("unlock").onpointerleave = $("unlock").onpointercancel = () => clearTimeout(hold);
+$("unlock").oncontextmenu = e => e.preventDefault();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("shield").hidden) stayAwake();
+});
 
 render();
 loadPublic();
