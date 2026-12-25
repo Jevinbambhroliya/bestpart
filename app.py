@@ -55,7 +55,6 @@ PAGE = r"""<!doctype html>
   #shield { position: fixed; inset: 0; z-index: 10; touch-action: none; user-select: none; }
   #shield[hidden] { display: none; }
   #unlock { position: absolute; bottom: 2rem; left: 50%; translate: -50%; background: var(--gold); touch-action: none; }
-  #sky { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
   header { border: 1px solid var(--gold); outline: 1px solid #ffb62766; outline-offset: 6px; border-radius: 12rem 12rem 1.5rem 1.5rem; padding: 2rem 1rem 1rem; background: #1d103899; }
   h1 { font-family: "Cinzel Decorative", serif; background: linear-gradient(90deg, var(--gold), #fff3c4, var(--pink), var(--gold)); background-size: 300%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 8s linear infinite; }
   @keyframes shine { to { background-position: 300%; } }
@@ -64,9 +63,6 @@ PAGE = r"""<!doctype html>
   li, #now { background: #2c1a52cc; border: 1px solid #ffb62733; transition: transform .2s, border-color .2s; }
   li:hover { transform: translateY(-3px); border-color: var(--gold); }
   @media (prefers-reduced-motion: reduce) { h1 { animation: none; } li { transition: none; } }
-  #listen { position: absolute; top: .8rem; left: 1rem; background: var(--gold); }
-  .disc, .playing .disc { animation-duration: 8s; }
-  .bars i, .playing .bars i { animation-play-state: paused; }
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700&display=swap" rel="stylesheet">
 </head>
@@ -79,8 +75,6 @@ PAGE = r"""<!doctype html>
   </aside>
   <button id="lock">🔒 Touch lock</button>
   <div id="shield" hidden><button id="unlock">Hold to unlock</button></div>
-  <button id="listen">🎤 Move with music</button>
-  <canvas id="sky" aria-hidden="true"></canvas>
   <header><div class="disc"></div><div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><h1>Best Part of the Song</h1><p>Paste a song link and hear only the parts people love.</p></header>
   <input id="url" placeholder="Paste a YouTube link">
   <button id="go">Find best part</button>
@@ -308,101 +302,6 @@ $("unlock").oncontextmenu = e => e.preventDefault();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("shield").hidden) stayAwake();
 });
-
-const sky = $("sky"), pen = sky.getContext("2d");
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const notes = Array.from({ length: 22 }, (_, i) => ({ x: Math.random(), y: Math.random(), size: 14 + Math.random() * 18, mark: "♪♫♬♩"[i % 4] }));
-let flow = 0, energy = 1;
-const dots = Array.from({ length: 140 }, () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight }));
-let ear = null, mic = null, spectrum, bass = 0, mid = 0, punch = 0, usual = 0, loud = .25;
-const level = (from, to) => spectrum.slice(from, to).reduce((t, v) => t + v, 0) / (to - from) / 255;
-
-function hear() {
-  if (!ear) { bass = mid = punch = 0; return; }
-  ear.getByteFrequencyData(spectrum);
-  const low = level(1, 10);                 // bass range
-  loud = Math.max(low, loud * .998, .12);   // adjust to the speaker volume
-  bass += (low / loud - bass) * .5;
-  mid += (level(10, 90) - mid) * .4;
-  punch = Math.max(Math.max(0, low - usual) * 5, punch * .85); // sudden hit
-  usual += (low - usual) * .08;
-}
-
-$("listen").onclick = async () => {
-  if (mic) {
-    mic.getTracks().forEach(t => t.stop());
-    mic = ear = null;
-    $("listen").textContent = "🎤 Move with music";
-    return;
-  }
-  try {
-    // These filters are off so the song from the speaker isn't removed
-    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    const audio = new AudioContext();
-    audio.resume();
-    ear = audio.createAnalyser();
-    ear.fftSize = 1024;
-    ear.smoothingTimeConstant = .5;
-    audio.createMediaStreamSource(mic).connect(ear);
-    spectrum = new Uint8Array(ear.frequencyBinCount);
-    $("listen").textContent = "🎤 Stop listening";
-  } catch {
-    $("msg").textContent = "Allow the microphone so the page can move with the music.";
-  }
-};
-
-function bassRing() {
-  const disc = document.querySelector(".disc").getBoundingClientRect();
-  const cx = disc.left + disc.width / 2, cy = disc.top + disc.height / 2;
-  dots.forEach((d, i) => {
-    const angle = i / dots.length * Math.PI * 2;
-    const tone = ear ? spectrum[2 + Math.min(i, dots.length - i)] / 255 : 0; // each dot has its own pitch
-    const radius = disc.width * .62 + bass * 18 + tone * 45 + punch * 40;
-    const tx = cx + Math.cos(angle) * radius, ty = cy + Math.sin(angle) * radius;
-    d.x = still ? tx : d.x + (tx - d.x) * .3;
-    d.y = still ? ty : d.y + (ty - d.y) * .3;
-    pen.globalAlpha = .9;
-    pen.fillStyle = i % 2 ? "#ffb627" : "#ff4f81";
-    pen.beginPath();
-    pen.arc(d.x, d.y, 1.8 + bass * 2 + punch * 2, 0, 7);
-    pen.fill();
-  });
-}
-
-function draw() {
-  const w = sky.width = innerWidth, h = sky.height = innerHeight;
-  const playing = document.body.classList.contains("playing");
-  hear();
-  energy = ear ? .2 + bass + punch * 2 : .25; // movement follows the sound
-  flow += ear ? mid * .09 + punch * .05 : .002;
-  ["#ffb627", "#ff4f81", "#8a5cff", "#3fd0c9"].forEach((color, n) => {
-    for (let line = 0; line < 5; line++) {
-      pen.beginPath();
-      for (let x = 0; x <= w + 12; x += 12) {
-        const y = h * (.3 + n * .17) + line * 7 + Math.sin(x * .006 + flow * (n + 1) * .7 + line * .25) * 30 * energy;
-        x ? pen.lineTo(x, y) : pen.moveTo(x, y);
-      }
-      pen.strokeStyle = color;
-      pen.globalAlpha = .18;
-      pen.stroke();
-    }
-  });
-  pen.fillStyle = "#ffd978";
-  pen.globalAlpha = .4;
-  for (const note of notes) {
-    note.y -= .0006 * energy;
-    if (note.y < -.05) note.y = 1.05;
-    pen.font = `${note.size}px serif`;
-    pen.fillText(note.mark, note.x * w + Math.sin(flow * 2 + note.size) * 18, note.y * h);
-  }
-  bassRing();
-  document.querySelectorAll(".bars i").forEach((bar, i) => {
-    bar.style.animation = "none";
-    bar.style.transform = `scaleY(${ear ? .15 + spectrum[2 + i * 6] / 300 : .2})`;
-  });
-  if (!still) requestAnimationFrame(draw);
-}
-draw();
 
 render();
 loadPublic();
